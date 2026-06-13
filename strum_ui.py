@@ -81,6 +81,18 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,sans-seri
 .btn-primary:hover{opacity:.88}
 .btn-primary:disabled{opacity:.4;cursor:not-allowed}
 
+/* ── sensitivity slider ──────────────────────────────────────────── */
+.sens-row{display:flex;align-items:center;gap:10px;margin-top:4px}
+.sens-row input[type=range]{flex:1;accent-color:var(--orange);height:3px;cursor:pointer}
+.sens-val{font-size:12px;font-weight:700;color:#fff;min-width:18px;text-align:right}
+
+/* ── source tabs ─────────────────────────────────────────────────── */
+.src-tabs{display:flex;margin-bottom:16px;border:1px solid #2e2e2e;border-radius:6px;overflow:hidden}
+.src-tab{flex:1;padding:9px 0;background:transparent;border:none;color:#555;
+  font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;
+  cursor:pointer;transition:background .15s,color .15s}
+.src-tab.active{background:var(--orange);color:#fff}
+
 /* ── Processing ─────────────────────────────────────────────────── */
 #processing-screen{flex:1;display:none;flex-direction:column;align-items:center;
   justify-content:center;gap:16px}
@@ -108,8 +120,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,sans-seri
 
 /* ── video panel ──────────────────────────────────────────────── */
 .vpanel{position:relative;background:#000;display:flex;align-items:center;
-  justify-content:center;overflow:hidden}
-#frame-canvas{width:100%;height:auto;display:block;max-height:500px;object-fit:contain}
+  justify-content:center;overflow:hidden;min-height:300px}
+#frame-canvas{max-width:100%;max-height:520px;width:auto;height:auto;display:block;object-fit:contain}
 .ftime{position:absolute;bottom:10px;left:10px;background:rgba(0,0,0,.7);
   padding:3px 10px;border-radius:4px;font-size:11px;color:#ccc;
   font-variant-numeric:tabular-nums;letter-spacing:.05em;font-weight:600}
@@ -125,7 +137,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,sans-seri
 .mc .val{font-size:56px;font-weight:900;line-height:1;color:#000;letter-spacing:-.03em}
 .mc .sub{font-size:11px;color:var(--card-sub);margin-top:5px;font-weight:500}
 
-/* direction card — large arrow, color-coded */
+/* direction card — sticky at top, always visible */
+#dc{position:sticky;top:0;z-index:10;box-shadow:0 2px 8px rgba(0,0,0,.08)}
 #dc .val{font-size:72px}
 #dc.down .val{color:var(--orange)}
 #dc.up   .val{color:var(--blue)}
@@ -196,9 +209,17 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,sans-seri
 
   <div class="form-card">
     <form id="uform">
-      <div class="fg">
+      <div class="src-tabs">
+        <button type="button" class="src-tab active" id="tab-file" onclick="switchTab('file')">Upload File</button>
+        <button type="button" class="src-tab" id="tab-url" onclick="switchTab('url')">YouTube URL</button>
+      </div>
+      <div class="fg" id="src-file">
         <label>Video File (mp4, mov, webm)</label>
-        <input type="file" id="vfile" accept="video/*" required>
+        <input type="file" id="vfile" accept="video/*">
+      </div>
+      <div class="fg" id="src-url" style="display:none">
+        <label>YouTube URL</label>
+        <input type="text" id="vurl" placeholder="https://youtu.be/...">
       </div>
       <div class="row3">
         <div class="fg"><label>Start (s)</label>
@@ -210,7 +231,15 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,sans-seri
       </div>
       <div class="fg">
         <label>ROI — x1,y1,x2,y2 fractions (strumming hand region)</label>
-        <input type="text" id="froi" value="0.4,0.2,1.0,1.0">
+        <input type="text" id="froi" value="0.0,0.2,1.0,0.9">
+      </div>
+      <div class="fg">
+        <label>Sensitivity (higher = detect more strokes)</label>
+        <div class="sens-row">
+          <input type="range" id="fsens" min="1" max="10" value="7"
+            oninput="$('sens-display').textContent=this.value">
+          <span class="sens-val" id="sens-display">7</span>
+        </div>
       </div>
       <button type="submit" class="btn-primary" id="abtn">Analyze Pattern</button>
     </form>
@@ -320,22 +349,39 @@ function show(name){
   $('results-screen').style.display    = name==='results'    ? 'flex' : 'none';
 }
 
+// ── source tab switcher ───────────────────────────────────────────
+let srcMode = 'file';
+function switchTab(mode){
+  srcMode = mode;
+  $('tab-file').classList.toggle('active', mode==='file');
+  $('tab-url').classList.toggle('active', mode==='url');
+  $('src-file').style.display = mode==='file' ? '' : 'none';
+  $('src-url').style.display  = mode==='url'  ? '' : 'none';
+}
+
 // ── upload ────────────────────────────────────────────────────────
 $('uform').addEventListener('submit', async e => {
   e.preventDefault();
-  const file = $('vfile').files[0];
-  if(!file) return;
 
   const fd = new FormData();
-  fd.append('video', file);
+  if(srcMode === 'file'){
+    const file = $('vfile').files[0];
+    if(!file){ alert('Please select a video file'); return; }
+    fd.append('video', file);
+  } else {
+    const url = $('vurl').value.trim();
+    if(!url){ alert('Please enter a YouTube URL'); return; }
+    fd.append('url', url);
+  }
   fd.append('start',    $('fstart').value);
   fd.append('duration', $('fdur').value);
   fd.append('roi',      $('froi').value);
+  fd.append('sens',     $('fsens').value);
   const bpmv = $('fbpm').value;
   if(bpmv) fd.append('bpm', bpmv);
 
   show('processing');
-  $('proc-label').textContent = 'Uploading';
+  $('proc-label').textContent = srcMode === 'url' ? 'Downloading…' : 'Uploading…';
 
   try{
     const r = await fetch('/analyze', {method:'POST', body:fd});
@@ -636,33 +682,49 @@ def index():
 
 @app.post("/analyze")
 def analyze():
-    if "video" not in request.files or request.files["video"].filename == "":
-        return jsonify(error="No video file"), 400
-
-    f = request.files["video"]
     try:
         start    = float(request.form.get("start", 10))
         duration = float(request.form.get("duration", 16))
         bpm_in   = request.form.get("bpm")
         bpm_val  = float(bpm_in) if bpm_in else None
-        roi_str  = request.form.get("roi", "0.4,0.2,1.0,1.0")
+        roi_str  = request.form.get("roi", "0.0,0.2,1.0,1.0")
         roi      = tuple(float(x) for x in roi_str.split(","))
         if len(roi) != 4:
             raise ValueError("ROI must be 4 values")
+        # sensitivity 1-10 → threshold multiplier 3.5 (low sens) … 0.8 (high sens)
+        sens     = max(1, min(10, int(request.form.get("sens", 5))))
+        thresh_k = 3.5 - (sens - 1) * (3.5 - 0.8) / 9
     except Exception as e:
         return jsonify(error=f"Bad parameters: {e}"), 400
 
-    suffix = Path(f.filename).suffix or ".mp4"
-    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
-        f.save(tmp.name)
-        video_path = tmp.name
+    url_src = request.form.get("url", "").strip()
+    tmpdir_obj = None
+    video_path = None
+
+    try:
+        if url_src:
+            tmpdir_obj = tempfile.TemporaryDirectory()
+            video_path = resolve_source(url_src, tmpdir_obj.name)
+        else:
+            if "video" not in request.files or request.files["video"].filename == "":
+                return jsonify(error="No video file or URL provided"), 400
+            f = request.files["video"]
+            suffix = Path(f.filename).suffix or ".mp4"
+            with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
+                f.save(tmp.name)
+                video_path = tmp.name
+
+    except Exception as e:
+        if tmpdir_obj:
+            tmpdir_obj.cleanup()
+        return jsonify(error=f"Could not load video: {e}"), 500
 
     try:
         # Optical flow analysis
         times, velocities, fps = vertical_motion_signal(
             video_path, start, duration, roi
         )
-        strokes = detect_strokes(times, velocities, fps)
+        strokes = detect_strokes(times, velocities, fps, thresh_k=thresh_k)
         spb     = estimate_beat(strokes, bpm_val)
         est_bpm = max(1, round(60.0 / spb))
 
@@ -696,10 +758,13 @@ def analyze():
     except Exception as e:
         return jsonify(error=str(e)), 500
     finally:
-        try:
-            os.unlink(video_path)
-        except OSError:
-            pass
+        if tmpdir_obj:
+            tmpdir_obj.cleanup()
+        elif video_path:
+            try:
+                os.unlink(video_path)
+            except OSError:
+                pass
 
 
 # ── main ─────────────────────────────────────────────────────────────────
